@@ -50,6 +50,7 @@ export class SituationRoomUI {
     // Passo Fundo / RS Coordinates
     this.lat = -28.2628;
     this.lon = -52.4067;
+    this.directSatCleanups = new Map();
   }
 
   init() {
@@ -397,11 +398,22 @@ export class SituationRoomUI {
     this.loadPanelContent(panelId);
   }
 
+  cleanupDirectSatPanel(panelId) {
+    const cleanup = this.directSatCleanups.get(panelId);
+    if (cleanup) {
+      cleanup();
+      this.directSatCleanups.delete(panelId);
+    }
+  }
+
   loadPanelContent(panelId) {
     const config = this.panels.find(p => p.id === panelId);
     const viewContainer = document.getElementById(`panel-view-${panelId}`);
     const spinner = document.getElementById(`spinner-${panelId}`);
     if (!config || !viewContainer) return;
+
+    // Limpa listeners/observers de visualizador NOAA anterior, se houver
+    this.cleanupDirectSatPanel(panelId);
 
     // Caso 1: Nível dos Rios de Passo Fundo
     if (config.source === 'rios_pf') {
@@ -410,7 +422,7 @@ export class SituationRoomUI {
       return;
     }
 
-    // Caso 2: Imagem Direta de Alta Resolução da NOAA STAR (Zero bloqueios)
+    // Caso 2: Imagem Direta de Alta Resolução da NOAA STAR (Otimizada + Zoom/Pan)
     if (config.source === 'goes16' && config.currentLayer.startsWith('noaa_')) {
       this.renderDirectNoaaSatelliteView(panelId, viewContainer, config.currentLayer);
       if (spinner) spinner.classList.add('loaded');
@@ -449,46 +461,302 @@ export class SituationRoomUI {
   }
 
   renderDirectNoaaSatelliteView(panelId, container, layerId) {
-    let imgUrl = 'https://cdn.star.nesdis.noaa.gov/GOES16/ABI/SECTOR/ssa/13/latest.jpg';
+    let basePath = 'https://cdn.star.nesdis.noaa.gov/GOES16/ABI/SECTOR/ssa/13';
     let title = 'Canal 13 — Infravermelho Limpo (10.3 µm)';
-    let subtitle = 'Realce de Topos Frios e Convecção Profunda · NOAA STAR SSA';
+    let subtitleBase = 'Topos Frios e Convecção · NOAA STAR';
 
     if (layerId === 'noaa_geo') {
-      imgUrl = 'https://cdn.star.nesdis.noaa.gov/GOES16/ABI/SECTOR/ssa/GEOCOLOR/latest.jpg';
+      basePath = 'https://cdn.star.nesdis.noaa.gov/GOES16/ABI/SECTOR/ssa/GEOCOLOR';
       title = 'GeoColor — Cores Verdadeiras & Noturno';
-      subtitle = 'Visão Multiespectral em Tempo Real · NOAA STAR SSA';
+      subtitleBase = 'Visão Multiespectral · NOAA STAR';
     } else if (layerId === 'noaa_wv') {
-      imgUrl = 'https://cdn.star.nesdis.noaa.gov/GOES16/ABI/SECTOR/ssa/09/latest.jpg';
-      title = 'Canal 09 — Vapor d\'Água Nível Médio (6.9 µm)';
-      subtitle = 'Correntes de Jato e Dinâmica Atmosférica · NOAA STAR SSA';
+      basePath = 'https://cdn.star.nesdis.noaa.gov/GOES16/ABI/SECTOR/ssa/09';
+      title = 'Canal 09 — Vapor d\'Água (6.9 µm)';
+      subtitleBase = 'Dinâmica Atmosférica · NOAA STAR';
     }
 
-    const cacheBuster = `?t=${Date.now()}`;
+    // Apenas a Tela 2 (tela dedicada de Satélite) abre já focada no Sul do Brasil / RS
+    const autoFocusRS = panelId === 2;
+    const RS_FOCUS_FX = 0.545;
+    const RS_FOCUS_FY = 0.345;
+    const RS_FOCUS_SCALE = 2.8;
+    const MIN_SCALE = 1.0;
+    const MAX_SCALE = 6.0;
+
+    let quality = 'hd'; // 'hd' = 1800x1080 (~1 MB) | '4k' = 3600x2160 (~3 MB)
+    let scale = 1.0;
+    let tx = 0;
+    let ty = 0;
+    let isFocusedRS = autoFocusRS;
+    let initialLoadDone = false;
+    let isPanning = false;
+    let panStartX = 0;
+    let panStartY = 0;
+    let panOriginTx = 0;
+    let panOriginTy = 0;
+
+    const getImageUrl = (forceFresh = false) => {
+      const file = quality === '4k' ? '3600x2160.jpg' : '1800x1080.jpg';
+      const token = forceFresh ? Date.now() : Math.floor(Date.now() / 300000);
+      return `${basePath}/${file}?t=${token}`;
+    };
 
     container.innerHTML = `
       <div class="direct-sat-view">
         <div class="direct-sat-header-info">
           <div>
             <div class="direct-sat-title">🛰️ ${title}</div>
-            <div class="direct-sat-sub">${subtitle}</div>
+            <div class="direct-sat-sub" id="noaa-sub-${panelId}">${subtitleBase} · Full HD (Rápido)</div>
           </div>
-          <button class="panel-action-btn" id="btn-reload-noaa-${panelId}" title="Atualizar imagem de satélite">
-            🔄 Atualizar
-          </button>
         </div>
-        <div class="direct-sat-img-wrapper">
-          <img src="${imgUrl}${cacheBuster}" alt="Satélite GOES-16 NOAA" class="direct-sat-img" id="noaa-img-${panelId}" />
+
+        <div class="direct-sat-img-wrapper" id="noaa-wrapper-${panelId}">
+          <div class="direct-sat-loading" id="noaa-loading-${panelId}">
+            <div class="panel-spinner-ring"></div>
+            <span>Carregando imagem NOAA...</span>
+          </div>
+          <img
+            src="${getImageUrl(false)}"
+            alt="Satélite GOES-16 NOAA"
+            class="direct-sat-img"
+            id="noaa-img-${panelId}"
+            draggable="false"
+          />
+        </div>
+
+        <div class="direct-sat-hint">Roda do mouse: zoom · Arraste: mover</div>
+
+        <div class="direct-sat-controls">
+          <button class="direct-sat-ctrl-btn" id="btn-zoom-out-${panelId}" title="Afastar zoom (-)">−</button>
+          <span class="direct-sat-zoom-level" id="noaa-zoom-label-${panelId}">1.0×</span>
+          <button class="direct-sat-ctrl-btn" id="btn-zoom-in-${panelId}" title="Aproximar zoom (+)">+</button>
+          <span class="direct-sat-ctrl-sep"></span>
+          <button class="direct-sat-ctrl-btn ${autoFocusRS ? 'active' : ''}" id="btn-focus-rs-${panelId}" title="Centralizar no Sul do Brasil / Passo Fundo">🎯 RS</button>
+          <button class="direct-sat-ctrl-btn ${!autoFocusRS ? 'active' : ''}" id="btn-reset-zoom-${panelId}" title="Visão geral da América do Sul (1:1)">🌎 Geral</button>
+          <span class="direct-sat-ctrl-sep"></span>
+          <button class="direct-sat-ctrl-btn" id="btn-quality-noaa-${panelId}" title="Alternar resolução: Full HD (~1 MB) ou 4K (~3 MB)">HD</button>
+          <button class="direct-sat-ctrl-btn" id="btn-reload-noaa-${panelId}" title="Baixar imagem mais recente da NOAA">🔄</button>
         </div>
       </div>
     `;
 
-    const reloadBtn = container.querySelector(`#btn-reload-noaa-${panelId}`);
-    if (reloadBtn) {
-      reloadBtn.addEventListener('click', () => {
-        const img = container.querySelector(`#noaa-img-${panelId}`);
-        if (img) img.src = `${imgUrl}?t=${Date.now()}`;
+    const wrapper = container.querySelector(`#noaa-wrapper-${panelId}`);
+    const img = container.querySelector(`#noaa-img-${panelId}`);
+    const loadingEl = container.querySelector(`#noaa-loading-${panelId}`);
+    const subEl = container.querySelector(`#noaa-sub-${panelId}`);
+    const zoomLabel = container.querySelector(`#noaa-zoom-label-${panelId}`);
+    const btnZoomIn = container.querySelector(`#btn-zoom-in-${panelId}`);
+    const btnZoomOut = container.querySelector(`#btn-zoom-out-${panelId}`);
+    const btnFocusRS = container.querySelector(`#btn-focus-rs-${panelId}`);
+    const btnReset = container.querySelector(`#btn-reset-zoom-${panelId}`);
+    const btnQuality = container.querySelector(`#btn-quality-noaa-${panelId}`);
+    const btnReload = container.querySelector(`#btn-reload-noaa-${panelId}`);
+
+    const clampTransform = () => {
+      if (!wrapper || !img) return;
+      const w = wrapper.clientWidth;
+      const h = wrapper.clientHeight;
+      const imgW = img.offsetWidth;
+      const imgH = img.offsetHeight;
+      if (!w || !h || !imgW || !imgH) return;
+
+      const maxTx = Math.max(0, (imgW * scale - w) / 2);
+      const maxTy = Math.max(0, (imgH * scale - h) / 2);
+      tx = Math.max(-maxTx, Math.min(maxTx, tx));
+      ty = Math.max(-maxTy, Math.min(maxTy, ty));
+    };
+
+    const applyTransform = (animate = false) => {
+      if (!img || !wrapper) return;
+      clampTransform();
+      img.classList.toggle('smooth-transform', animate);
+      img.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+      wrapper.classList.toggle('can-pan', scale > 1.01);
+      if (zoomLabel) zoomLabel.textContent = `${scale.toFixed(1)}×`;
+      if (btnFocusRS) btnFocusRS.classList.toggle('active', isFocusedRS);
+      if (btnReset) btnReset.classList.toggle('active', !isFocusedRS && scale <= 1.05);
+    };
+
+    const focusSulRS = (animate = true) => {
+      if (!img || !img.offsetWidth || !img.offsetHeight) return;
+      scale = RS_FOCUS_SCALE;
+      tx = -(RS_FOCUS_FX - 0.5) * img.offsetWidth * scale;
+      ty = -(RS_FOCUS_FY - 0.5) * img.offsetHeight * scale;
+      isFocusedRS = true;
+      applyTransform(animate);
+    };
+
+    const resetOverview = (animate = true) => {
+      scale = MIN_SCALE;
+      tx = 0;
+      ty = 0;
+      isFocusedRS = false;
+      applyTransform(animate);
+    };
+
+    const zoomAtPoint = (nextScale, clientX, clientY, animate = false) => {
+      if (!wrapper) return;
+      const clampedScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, nextScale));
+      if (Math.abs(clampedScale - scale) < 0.001) return;
+
+      const rect = wrapper.getBoundingClientRect();
+      const mx = clientX - (rect.left + rect.width / 2);
+      const my = clientY - (rect.top + rect.height / 2);
+      const ratio = clampedScale / scale;
+
+      tx = mx - (mx - tx) * ratio;
+      ty = my - (my - ty) * ratio;
+      scale = clampedScale;
+      isFocusedRS = false;
+      if (scale <= 1.01) {
+        scale = MIN_SCALE;
+        tx = 0;
+        ty = 0;
+      }
+      applyTransform(animate);
+    };
+
+    const zoomByStep = (factor) => {
+      if (!wrapper) return;
+      const rect = wrapper.getBoundingClientRect();
+      zoomAtPoint(scale * factor, rect.left + rect.width / 2, rect.top + rect.height / 2, true);
+    };
+
+    // Eventos de carregamento da imagem
+    const onImgLoad = () => {
+      if (loadingEl) loadingEl.classList.add('hidden');
+      img.classList.add('loaded');
+      if (!initialLoadDone) {
+        initialLoadDone = true;
+        if (autoFocusRS) {
+          focusSulRS(false);
+        } else {
+          resetOverview(false);
+        }
+      } else if (isFocusedRS) {
+        focusSulRS(false);
+      } else {
+        applyTransform(false);
+      }
+    };
+
+    const onImgError = () => {
+      if (loadingEl) {
+        loadingEl.classList.remove('hidden');
+        loadingEl.innerHTML = '<span>⚠️ Falha ao carregar imagem NOAA. Clique em 🔄 para tentar novamente.</span>';
+      }
+    };
+
+    img.addEventListener('load', onImgLoad);
+    img.addEventListener('error', onImgError);
+    if (img.complete && img.naturalWidth > 0) {
+      onImgLoad();
+    }
+
+    // Zoom suave via roda do mouse
+    const onWheel = (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.22 : 1 / 1.22;
+      zoomAtPoint(scale * factor, e.clientX, e.clientY, false);
+    };
+    wrapper.addEventListener('wheel', onWheel, { passive: false });
+
+    // Duplo clique: alterna entre foco no RS e visão geral
+    const onDblClick = (e) => {
+      e.preventDefault();
+      if (scale <= 1.2) {
+        zoomAtPoint(RS_FOCUS_SCALE, e.clientX, e.clientY, true);
+      } else {
+        resetOverview(true);
+      }
+    };
+    wrapper.addEventListener('dblclick', onDblClick);
+
+    // Arraste (Pan) com mouse
+    const onMouseDown = (e) => {
+      if (e.button !== 0 || scale <= 1.01) return;
+      e.preventDefault();
+      isPanning = true;
+      isFocusedRS = false;
+      panStartX = e.clientX;
+      panStartY = e.clientY;
+      panOriginTx = tx;
+      panOriginTy = ty;
+      wrapper.classList.add('is-panning');
+      img.classList.remove('smooth-transform');
+    };
+
+    const onMouseMove = (e) => {
+      if (!isPanning) return;
+      tx = panOriginTx + (e.clientX - panStartX);
+      ty = panOriginTy + (e.clientY - panStartY);
+      applyTransform(false);
+    };
+
+    const onMouseUp = () => {
+      if (!isPanning) return;
+      isPanning = false;
+      wrapper.classList.remove('is-panning');
+    };
+
+    wrapper.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+
+    // Botões de controle
+    if (btnZoomIn) btnZoomIn.addEventListener('click', () => zoomByStep(1.35));
+    if (btnZoomOut) btnZoomOut.addEventListener('click', () => zoomByStep(1 / 1.35));
+    if (btnFocusRS) btnFocusRS.addEventListener('click', () => focusSulRS(true));
+    if (btnReset) btnReset.addEventListener('click', () => resetOverview(true));
+
+    if (btnQuality) {
+      btnQuality.addEventListener('click', () => {
+        quality = quality === 'hd' ? '4k' : 'hd';
+        btnQuality.textContent = quality === '4k' ? '4K' : 'HD';
+        btnQuality.classList.toggle('quality-4k', quality === '4k');
+        if (subEl) {
+          subEl.textContent = quality === '4k'
+            ? `${subtitleBase} · 4K Alta Nitidez`
+            : `${subtitleBase} · Full HD (Rápido)`;
+        }
+        if (loadingEl) {
+          loadingEl.innerHTML = `<div class="panel-spinner-ring"></div><span>Carregando ${quality === '4k' ? '4K' : 'Full HD'}...</span>`;
+          loadingEl.classList.remove('hidden');
+        }
+        img.src = getImageUrl(false);
       });
     }
+
+    if (btnReload) {
+      btnReload.addEventListener('click', () => {
+        if (loadingEl) {
+          loadingEl.innerHTML = '<div class="panel-spinner-ring"></div><span>Atualizando satélite...</span>';
+          loadingEl.classList.remove('hidden');
+        }
+        img.src = getImageUrl(true);
+      });
+    }
+
+    // Reajusta enquadramento automaticamente ao maximizar/restaurar painel
+    let resizeObserver = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        if (!initialLoadDone) return;
+        if (isFocusedRS) {
+          focusSulRS(false);
+        } else {
+          applyTransform(false);
+        }
+      });
+      resizeObserver.observe(wrapper);
+    }
+
+    // Registra limpeza de recursos quando o painel trocar de camada/fonte
+    this.directSatCleanups.set(panelId, () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      if (resizeObserver) resizeObserver.disconnect();
+    });
   }
 
   buildUrl(config) {

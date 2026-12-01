@@ -401,41 +401,46 @@
   to { transform: rotate(360deg); }
 }
 
-/* Visualizador Direto de Satélite NOAA STAR (Zero bloqueios) */
+/* Visualizador Direto de Satélite NOAA STAR (Leve + Zoom/Pan Interativo) */
 .direct-sat-view {
   width: 100%;
   height: 100%;
-  background: #000;
+  background: #020617;
   display: flex;
   flex-direction: column;
   position: relative;
   overflow: hidden;
+  user-select: none;
 }
 
 .direct-sat-header-info {
   position: absolute;
   top: 8px;
   left: 10px;
-  background: rgba(15, 23, 42, 0.85);
-  border: 1px solid #334155;
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid rgba(51, 65, 85, 0.85);
   border-radius: 6px;
   padding: 5px 10px;
   display: flex;
   align-items: center;
   gap: 8px;
-  z-index: 10;
-  backdrop-filter: blur(4px);
+  z-index: 12;
+  backdrop-filter: blur(5px);
+  pointer-events: auto;
+  max-width: calc(100% - 20px);
 }
 
 .direct-sat-title {
   font-size: 11px;
   font-weight: 700;
   color: #f8fafc;
+  line-height: 1.25;
 }
 
 .direct-sat-sub {
   font-size: 10px;
   color: #94a3b8;
+  line-height: 1.25;
 }
 
 .direct-sat-img-wrapper {
@@ -446,17 +451,18 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  background: #050811;
+  background: #020617;
   position: relative;
+  touch-action: none;
+  cursor: default;
 }
 
-.direct-sat-image-box {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  max-width: 100%;
-  max-height: 100%;
+.direct-sat-img-wrapper.can-pan {
+  cursor: grab;
+}
+
+.direct-sat-img-wrapper.is-panning {
+  cursor: grabbing;
 }
 
 .direct-sat-img {
@@ -464,6 +470,127 @@
   max-height: 100%;
   object-fit: contain;
   display: block;
+  transform-origin: center center;
+  will-change: transform;
+  -webkit-user-drag: none;
+  user-select: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.direct-sat-img.loaded {
+  opacity: 1;
+}
+
+.direct-sat-img.smooth-transform {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+.direct-sat-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 10px 16px;
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.direct-sat-loading.hidden {
+  display: none !important;
+}
+
+.direct-sat-controls {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(51, 65, 85, 0.9);
+  border-radius: 7px;
+  padding: 4px 6px;
+  z-index: 12;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+.direct-sat-ctrl-btn {
+  background: #1e293b;
+  border: 1px solid #334155;
+  color: #e2e8f0;
+  border-radius: 4px;
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  transition: all 0.15s ease;
+  min-height: 24px;
+  line-height: 1;
+}
+
+.direct-sat-ctrl-btn:hover {
+  background: #334155;
+  border-color: #64748b;
+  color: #fff;
+}
+
+.direct-sat-ctrl-btn.active {
+  background: rgba(255, 120, 0, 0.24);
+  border-color: var(--dc-orange-primary, #ff7800);
+  color: #ff9d42;
+}
+
+.direct-sat-ctrl-btn.quality-4k {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.7);
+  color: #7dd3fc;
+}
+
+.direct-sat-zoom-level {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #94a3b8;
+  min-width: 34px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.direct-sat-ctrl-sep {
+  width: 1px;
+  height: 16px;
+  background: #334155;
+  margin: 0 2px;
+}
+
+.direct-sat-hint {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(51, 65, 85, 0.7);
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 10px;
+  color: #94a3b8;
+  z-index: 11;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
 }
 
 /* Painel Local de Nível dos Rios de Passo Fundo */
