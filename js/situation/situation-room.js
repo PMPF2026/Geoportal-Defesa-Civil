@@ -886,7 +886,7 @@ export class SituationRoomUI {
             <span>Limiares Oficiais da Defesa Civil Passo Fundo:</span>
           </div>
           <div style="font-size: 10.5px; color: #94a3b8; line-height: 1.4;">
-            Normal: até 1,49 m • <strong style="color:#fbbf24;">Atenção: 1,50 m</strong> • <strong style="color:#f97316;">Alerta: 2,00 m</strong> • <strong style="color:#ef4444;">Emergência: 2,50 m</strong>. Atualização contínua via sensores ultrassônicos.
+            Normal: até 1,50 m • <strong style="color:#fbbf24;">Atenção: 1,80 m</strong> • <strong style="color:#f97316;">Alerta: 2,50 m</strong> • <strong style="color:#ef4444;">Emergência: 3,00 m</strong>. Atualização contínua via sensores ultrassônicos.
           </div>
         </div>
       </div>
@@ -1005,13 +1005,13 @@ export class SituationRoomUI {
 
           if (boxEl && statusEl) {
             boxEl.classList.remove('station-normal', 'station-alert', 'station-emergency');
-            if (lvl >= 2.50) {
+            if (lvl >= 3.00) {
               boxEl.classList.add('station-emergency');
               statusEl.textContent = '🚨 COTA DE EMERGÊNCIA / TRANSBORDAMENTO';
-            } else if (lvl >= 2.00) {
+            } else if (lvl >= 2.50) {
               boxEl.classList.add('station-alert');
               statusEl.textContent = '⚠️ COTA DE ALERTA DE CHEIA';
-            } else if (lvl >= 1.50) {
+            } else if (lvl >= 1.80) {
               boxEl.classList.add('station-alert');
               statusEl.textContent = '⚠️ COTA DE ATENÇÃO HIDROLÓGICA';
             } else {
