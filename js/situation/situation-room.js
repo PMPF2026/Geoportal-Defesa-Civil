@@ -21,8 +21,8 @@ export class SituationRoomUI {
         id: 1,
         title: 'Painel 1',
         source: 'windy',
-        currentLayer: 'radar',
-        name: 'Windy — Radar Meteorológico'
+        currentLayer: 'thunder',
+        name: 'Windy — Tempestades'
       },
       {
         id: 2,
@@ -34,16 +34,16 @@ export class SituationRoomUI {
       {
         id: 3,
         title: 'Painel 3',
-        source: 'windy',
-        currentLayer: 'wind',
-        name: 'Windy — Vento e Rajadas'
+        source: 'radar_rs',
+        currentLayer: 'mosaico_sul',
+        name: 'Radares Sul RS (REDEMET)'
       },
       {
         id: 4,
         title: 'Painel 4',
-        source: 'rios_pf',
-        currentLayer: 'live',
-        name: 'Nível Rios Passo Fundo'
+        source: 'ventusky',
+        currentLayer: 'cape',
+        name: 'Ventusky — CAPE (ECMWF)'
       }
     ];
 
@@ -308,6 +308,7 @@ export class SituationRoomUI {
       });
     } else if (config.source === 'ventusky') {
       const layers = [
+        { id: 'cape', label: '⛈️ CAPE (ECMWF)' },
         { id: 'radar', label: '🌧️ Radar' },
         { id: 'satellite', label: '🛰️ Satélite' },
         { id: 'wind', label: '💨 Vento' },
@@ -765,13 +766,19 @@ export class SituationRoomUI {
     if (source === 'windy') {
       let overlay = currentLayer;
       let product = 'ecmwf';
+      let zoom = 8;
       if (overlay === 'radar') product = 'radar';
       if (overlay === 'satellite') product = 'satellite';
+      if (overlay === 'thunder') zoom = 6;
 
-      return `https://embed.windy.com/embed.html?lat=${this.lat}&lon=${this.lon}&zoom=8&level=surface&overlay=${overlay}&product=${product}&menu=&message=true&marker=true&calendar=now&pressure=true&type=map&location=coordinates&detail=&metricWind=km%2Fh&metricTemp=%C2%B0C&radarRange=-1`;
+      return `https://embed.windy.com/embed.html?lat=${this.lat}&lon=${this.lon}&zoom=${zoom}&level=surface&overlay=${overlay}&product=${product}&menu=&message=true&marker=true&calendar=now&pressure=true&type=map&location=coordinates&detail=&metricWind=km%2Fh&metricTemp=%C2%B0C&radarRange=-1`;
     }
 
     if (source === 'ventusky') {
+      if (currentLayer === 'cape') {
+        return `https://www.ventusky.com/pt/tempestades-mapa/cape#p=${this.lat.toFixed(2)};${this.lon.toFixed(2)};6&m=ecmwf_hres`;
+      }
+
       let l = 'rain-3h';
       if (currentLayer === 'radar') l = 'radar';
       if (currentLayer === 'satellite') l = 'satellite';
@@ -815,7 +822,9 @@ export class SituationRoomUI {
     let externalUrl = `https://www.windy.com/?${this.lat},${this.lon},8`;
 
     if (config.source === 'ventusky') {
-      externalUrl = `https://www.ventusky.com/?p=${this.lat.toFixed(2)};${this.lon.toFixed(2)};8`;
+      externalUrl = config.currentLayer === 'cape'
+        ? `https://www.ventusky.com/pt/tempestades-mapa/cape#p=${this.lat.toFixed(2)};${this.lon.toFixed(2)};6&m=ecmwf_hres`
+        : `https://www.ventusky.com/?p=${this.lat.toFixed(2)};${this.lon.toFixed(2)};8`;
     } else if (config.source === 'goes16') {
       externalUrl = `https://www.star.nesdis.noaa.gov/goes/sector.php?sat=G16&sector=ssa`;
     } else if (config.source === 'radar_rs') {
